@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ledger</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <script src="https://cdn.plot.ly/plotly-2.32.0.min.js" charset="utf-8"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">Ledger<span class="dot">.</span></div>
+    <nav>
+      <a href="/" class="{{ 'on' if active=='dashboard' }}">Flow</a>
+      <a href="/transactions" class="{{ 'on' if active=='transactions' }}">Transactions</a>
+      <a href="/plans" class="{{ 'on' if active=='plans' }}">Planning</a>
+      <a href="/rules" class="{{ 'on' if active=='rules' }}">Rules</a>
+      <a href="/setup" class="{{ 'on' if active=='setup' }}">Setup</a>
+    </nav>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      <select id="import-contributor" class="import-select" aria-label="Contributor">
+        <option value="">No Contributor</option>
+        {% for member in contributors %}
+          <option value="{{ member.id }}">{{ member.name }}</option>
+        {% endfor %}
+      </select>
+      <label class="import-btn">
+        Import CSV
+        <input type="file" id="csv-input" accept=".csv" hidden>
+      </label>
+      {% if is_authenticated %}
+        <a href="/logout" class="btn" style="padding: 8px 12px; font-size: 13px; text-decoration: none;">Sign Out</a>
+      {% endif %}
+    </div>
+  </header>
+  <main class="{% block main_class %}{% endblock %}">{% block content %}{% endblock %}</main>
+
+  <div id="toast" class="toast"></div>
+  <script>
+    // CSV import via fetch so we can show a result toast and refresh in place
+    const input = document.getElementById('csv-input');
+    if (input) input.addEventListener('change', async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      const fd = new FormData(); fd.append('file', f);
+      const contribSelect = document.getElementById('import-contributor');
+      if (contribSelect && contribSelect.value) {
+        fd.append('contributor_id', contribSelect.value);
+      }
+      const r = await fetch('/import', { method: 'POST', body: fd });
+      const j = await r.json();
+      toast(`Imported ${j.inserted} · skipped ${j.skipped} · auto-categorised ${j.auto_categorised ?? 0}`);
+      setTimeout(() => location.reload(), 1200);
+    });
+    function toast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg; t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 3000);
+    }
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

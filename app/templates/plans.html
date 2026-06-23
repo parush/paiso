@@ -1,0 +1,229 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="plans-container">
+  <div class="plans-header">
+    <div class="header-main">
+      <h1>Bandwidth Planning & Tracking</h1>
+      <p class="muted">Set your targets and monitor your spending bandwidth vs actual cash flow.</p>
+    </div>
+    
+    <div class="header-actions">
+      <!-- Month switching dropdown -->
+      <form action="/plans" method="get" class="month-selector-form">
+        <label for="month-select" class="muted small-label">Select Month:</label>
+        <div class="selector-wrapper">
+          <select id="month-select" name="month" onchange="this.form.submit()">
+            {% if not plans %}
+              <option value="{{ active_month }}">{{ active_month }}</option>
+            {% else %}
+              {% for p in plans %}
+                <option value="{{ p.month }}" {% if p.month == active_month %}selected{% endif %}>{{ p.month }}</option>
+              {% endfor %}
+              {% if active_month not in plans|map(attribute='month') %}
+                <option value="{{ active_month }}" selected>{{ active_month }}</option>
+              {% endif %}
+            {% endif %}
+          </select>
+        </div>
+      </form>
+
+      <!-- Button to toggle the plan creation interface -->
+      <button class="btn primary" onclick="document.getElementById('create-plan-card').classList.toggle('hidden')">
+        Create Plan
+      </button>
+    </div>
+  </div>
+
+  <!-- Create Plan Card (collapsible) -->
+  <div id="create-plan-card" class="card create-plan-panel hidden" style="margin-bottom: 20px;">
+    <div class="card-head">
+      <h2>Create New Bandwidth Plan</h2>
+      <button class="btn tiny" onclick="document.getElementById('create-plan-card').classList.add('hidden')">Cancel</button>
+    </div>
+    <p class="muted" style="margin-top: 0; margin-bottom: 16px;">
+      Create a plan for any month. Paiso will query the preceding 3 months of transactions to automatically prefill the budget lines with your average cash flow.
+    </p>
+    <form action="/plans" method="post" class="rule-form" style="flex-direction: row; align-items: flex-end; gap: 14px;">
+      <label style="flex: 1;">
+        Target Month
+        <input type="month" name="month" value="{{ next_month_str }}" required>
+      </label>
+      <button type="submit" class="btn primary" style="height: 38px;">Prefill & Create</button>
+    </form>
+  </div>
+
+  {% if not tracking.plan_id %}
+  <!-- Empty state when no plan exists for the selected month -->
+  <div class="empty-state-card">
+    <div class="empty-icon">📅</div>
+    <h2>No Plan Active for {{ active_month }}</h2>
+    <p class="muted">You haven't planned your financial bandwidth for this month yet.</p>
+    <form action="/plans" method="post" style="margin-top: 20px;">
+      <input type="hidden" name="month" value="{{ active_month }}">
+      <button type="submit" class="btn primary large-btn">
+        Initialize Plan for {{ active_month }}
+      </button>
+    </form>
+  </div>
+  {% else %}
+
+  <!-- Summary Cards Grid -->
+  <div class="tiles">
+    <div class="tile">
+      <div class="lbl">Planned Income</div>
+      <div class="val in">${{ "{:,.2f}".format(tracking.summary.planned_income) }}</div>
+      <div class="tile-footer">
+        <span class="muted">Actual:</span>
+        <span class="mono">${{ "{:,.2f}".format(tracking.summary.actual_income) }}</span>
+      </div>
+    </div>
+    <div class="tile">
+      <div class="lbl">Planned Expenses</div>
+      <div class="val out">${{ "{:,.2f}".format(tracking.summary.planned_expense) }}</div>
+      <div class="tile-footer">
+        <span class="muted">Actual:</span>
+        <span class="mono">${{ "{:,.2f}".format(tracking.summary.actual_expense) }}</span>
+      </div>
+    </div>
+    <div class="tile">
+      <div class="lbl">Planned Net Savings</div>
+      <div class="val {% if tracking.summary.planned_savings >= 0 %}in{% else %}out{% endif %}">
+        ${{ "{:,.2f}".format(tracking.summary.planned_savings) }}
+      </div>
+      <div class="tile-footer">
+        <span class="muted">Actual:</span>
+        <span class="mono {% if tracking.summary.actual_savings >= 0 %}in{% else %}out{% endif %}">
+          ${{ "{:,.2f}".format(tracking.summary.actual_savings) }}
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Plan Content Layout -->
+  <div class="two-col" style="grid-template-columns: 1fr; gap: 24px;">
+    <div class="card">
+      <div class="card-head" style="margin-bottom: 20px;">
+        <h2>Budget Details & Live Tracking</h2>
+        <form action="/plans/{{ tracking.plan_id }}/delete" method="post" onsubmit="return confirm('Are you sure you want to delete the plan for {{ active_month }}?');">
+          <button type="submit" class="link-del">Delete Plan</button>
+        </form>
+      </div>
+
+      <div class="table-wrap">
+        <table class="ledger tracking-table">
+          <thead>
+            <tr>
+              <th>Category</th>
+              <th>Type</th>
+              <th class="num" style="width: 160px;">Planned (Edit)</th>
+              <th class="num" style="width: 140px;">Actual</th>
+              <th class="num" style="width: 160px;">Remaining</th>
+              <th style="width: 260px;">Progress</th>
+              <th style="width: 40px;"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for line in tracking.lines %}
+            <tr class="row-type-{{ line.kind }}">
+              <td>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <span class="swatch" style="background-color: {{ line.color }}"></span>
+                  <strong>{{ line.name }}</strong>
+                </div>
+              </td>
+              <td>
+                <span class="badge badge-{{ line.kind }}">{{ line.kind|upper }}</span>
+              </td>
+              <td class="num">
+                <form action="/plans/{{ tracking.plan_id }}/budget" method="post" class="inline-budget-form">
+                  <input type="hidden" name="category_id" value="{{ line.category_id }}">
+                  <span class="currency-prefix">$</span>
+                  <input type="number" step="0.01" min="0" name="amount" class="budget-inline-input" 
+                         value="{{ line.planned }}" 
+                         onblur="if(this.value !== '{{ line.planned }}') this.form.submit();"
+                         onkeydown="if(event.key === 'Enter') { this.blur(); event.preventDefault(); }">
+                </form>
+              </td>
+              <td class="num mono">
+                ${{ "{:,.2f}".format(line.actual) }}
+              </td>
+              <td class="num mono">
+                {% if line.kind == 'income' %}
+                  {% if line.remaining > 0 %}
+                    <span class="muted">${{ "{:,.2f}".format(line.remaining) }} short</span>
+                  {% elif line.remaining < 0 %}
+                    <span class="in">+${{ "{:,.2f}".format(line.remaining|abs) }} extra</span>
+                  {% else %}
+                    <span class="in">Goal Met</span>
+                  {% endif %}
+                {% else %}
+                  {% if line.remaining > 0 %}
+                    <span class="in">${{ "{:,.2f}".format(line.remaining) }} left</span>
+                  {% elif line.remaining < 0 %}
+                    <span class="out">-${{ "{:,.2f}".format(line.remaining|abs) }} over</span>
+                  {% else %}
+                    <span class="muted">Limit Met</span>
+                  {% endif %}
+                {% endif %}
+              </td>
+              <td>
+                <div class="progress-container">
+                  <div class="progress-bar-track">
+                    {% set pct_clamped = [100.0, line.pct]|min %}
+                    {% set is_expense = (line.kind != 'income') %}
+                    <div class="progress-bar-fill 
+                                {% if is_expense %}
+                                  {% if line.pct > 100 %}bg-red{% elif line.pct >= 90 %}bg-gold{% else %}bg-green{% endif %}
+                                {% else %}
+                                  {% if line.pct >= 100 %}bg-green{% else %}bg-gold{% endif %}
+                                {% endif %}"
+                         style="width: {{ pct_clamped }}%"></div>
+                  </div>
+                  <span class="progress-label small-label">{{ line.pct }}%</span>
+                </div>
+              </td>
+              <td>
+                <form action="/plans/{{ tracking.plan_id }}/categories/{{ line.category_id }}/delete" method="post" onsubmit="return confirm('Remove {{ line.name }} from this plan?');" style="display: inline-block;">
+                  <button type="submit" class="link-del" title="Remove from plan" style="font-size: 16px; line-height: 1; padding: 2px 6px;">&times;</button>
+                </form>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Add Category Section -->
+      {% if tracking.unused_categories %}
+      <div class="add-category-section" style="margin-top: 24px; border-top: 1px solid var(--border); padding-top: 20px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;">
+        <div>
+          <h3 style="margin: 0 0 4px; font-family: 'Space Grotesk', sans-serif; font-size: 14px; font-weight: 600;">Add Category to Plan</h3>
+          <p class="muted" style="margin: 0; font-size: 12px;">Track and budget for an additional category in {{ active_month }}.</p>
+        </div>
+        <form action="/plans/{{ tracking.plan_id }}/categories" method="post" style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+          <select name="category_id" required style="min-width: 180px; height: 36px; padding: 6px 10px;">
+            <option value="" disabled selected>Select category...</option>
+            {% for cat in tracking.unused_categories %}
+              <option value="{{ cat.id }}">{{ cat.name }} ({{ cat.kind|upper }})</option>
+            {% endfor %}
+          </select>
+          <div class="inline-budget-form" style="height: 36px; padding: 6px 10px;">
+            <span class="currency-prefix">$</span>
+            <input type="number" step="0.01" min="0" name="amount" class="budget-inline-input" placeholder="0.00" value="0.00" style="width: 80px;">
+          </div>
+          <button type="submit" class="btn primary tiny" style="height: 36px; padding: 0 16px;">Add to Plan</button>
+        </form>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // Simple toast trigger or extra animations could be added here
+</script>
+{% endblock %}

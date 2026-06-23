@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="two-col">
+  <section class="card">
+    <h2>New rule</h2>
+    <form method="post" action="/rules" class="rule-form">
+      <label>Wildcard pattern
+        <input type="text" name="pattern" id="pattern" placeholder="*CHEESECAKE*  ·  ZLR*  ·  *CRAIGIEBURN*" required>
+      </label>
+      <p class="hint" id="preview">Uses <code>*</code> and <code>?</code>. No wildcard = "contains".</p>
+      <label>Category / Subcategory
+        <select name="cat_sub_val" id="new-rule-cat-sub" required>
+          <option value="">—</option>
+          {% for c in cats %}
+            <option value="cat:{{ c.id }}">{{ c.name }}</option>
+            {% for sub in subcats_by_cat.get(c.id, []) %}
+              <option value="sub:{{ sub.id }}">----> {{ sub.name }}</option>
+            {% endfor %}
+          {% endfor %}
+        </select>
+      </label>
+      <label>Priority <input type="number" name="priority" value="100"></label>
+      <div class="toggles">
+        <label class="check"><input type="checkbox" name="auto_apply" value="true" checked> Apply automatically on import</label>
+        <label class="check"><input type="checkbox" name="apply_now" value="true" checked> Apply to existing transactions now</label>
+      </div>
+      <button class="btn primary">Create rule</button>
+    </form>
+  </section>
+ 
+  <section class="card">
+    <div class="card-head">
+      <h2>Rules</h2>
+      <button class="btn" onclick="applyAll()">Re-run all rules</button>
+    </div>
+    <p class="hint">Edit any field and press Save. Lower priority wins; first match per transaction.</p>
+    <table class="ledger compact rule-table">
+      <thead><tr><th>Pattern</th><th>Category</th><th class="num">Pri</th><th>Auto</th><th>Active</th><th></th></tr></thead>
+      <tbody>
+      {% for r in rules %}
+        <tr class="{{ '' if r.active else 'rule-off' }}">
+          <td>
+            <form method="post" action="/rules/{{ r.id }}/edit" id="ruleform-{{ r.id }}"></form>
+            <input type="text" form="ruleform-{{ r.id }}" name="pattern" value="{{ r.pattern }}" class="mono pat-input" aria-label="Pattern">
+          </td>
+          <td>
+            <select form="ruleform-{{ r.id }}" name="cat_sub_val" aria-label="Category / Subcategory">
+              <option value="">—</option>
+              {% for c in cats %}
+                <option value="cat:{{ c.id }}" {{ 'selected' if r.category_id==c.id and not r.subcategory_id }}>{{ c.name }}</option>
+                {% for sub in subcats_by_cat.get(c.id, []) %}
+                  <option value="sub:{{ sub.id }}" {{ 'selected' if r.subcategory_id==sub.id }}>----> {{ sub.name }}</option>
+                {% endfor %}
+              {% endfor %}
+            </select>
+          </td>
+          <td class="num"><input type="number" form="ruleform-{{ r.id }}" name="priority" value="{{ r.priority }}" class="pri-input" aria-label="Priority"></td>
+          <td class="ctr"><input type="checkbox" form="ruleform-{{ r.id }}" name="auto_apply" value="true" {{ 'checked' if r.auto_apply }} aria-label="Auto-apply"></td>
+          <td class="ctr"><input type="checkbox" form="ruleform-{{ r.id }}" name="active" value="true" {{ 'checked' if r.active }} aria-label="Active"></td>
+          <td class="row-actions">
+            <button form="ruleform-{{ r.id }}" class="btn tiny">Save</button>
+            <form method="post" action="/rules/{{ r.id }}/delete"><button class="link-del">Delete</button></form>
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6" class="empty">No rules yet.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let timer;
+const pat = document.getElementById('pattern');
+const prev = document.getElementById('preview');
+pat.addEventListener('input', () => {
+  clearTimeout(timer);
+  const v = pat.value.trim();
+  if (!v) { prev.innerHTML = 'Uses <code>*</code> and <code>?</code>. No wildcard = "contains".'; return; }
+  timer = setTimeout(async () => {
+    const r = await fetch('/rules/preview?pattern=' + encodeURIComponent(v));
+    const j = await r.json();
+    prev.innerHTML = `Matches <strong>${j.matches}</strong> existing transaction${j.matches===1?'':'s'}.`;
+  }, 300);
+});
+async function applyAll() {
+  const r = await fetch('/rules/apply', { method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:'overwrite=true' });
+  const j = await r.json();
+  toast(`Categorised ${j.categorised} transactions`);
+  setTimeout(()=>location.reload(), 1000);
+}
+</script>
+{% endblock %}

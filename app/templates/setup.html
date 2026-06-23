@@ -1,0 +1,250 @@
+{% extends "base.html" %}
+{% block content %}
+<style>
+.setup-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+.setup-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.setup-card-head {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+}
+.setup-card-head h2 {
+  margin: 0;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 18px;
+}
+.card-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.setup-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.setup-table th, .setup-table td {
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+.setup-table th {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: .5px;
+}
+.setup-table input[type=text], .setup-table select {
+  padding: 4px 6px;
+  font-size: 12px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.setup-table input[type=color] {
+  padding: 1px;
+  width: 28px;
+  height: 24px;
+  cursor: pointer;
+}
+.setup-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+}
+.num-col {
+  text-align: right !important;
+  color: var(--muted);
+}
+</style>
+
+<div class="setup-grid">
+  <!-- CATEGORIES -->
+  <section class="card setup-card">
+    <div class="setup-card-head">
+      <h2>Categories</h2>
+    </div>
+    
+    <div class="card-section">
+      <h3>New Category</h3>
+      <form method="post" action="/categories" class="rule-form">
+        <label>Name <input type="text" name="name" required placeholder="e.g. Groceries"></label>
+        <label>Type
+          <select name="kind">
+            <option value="expense">Expense</option>
+            <option value="income">Income</option>
+            <option value="transfer">Transfer</option>
+          </select>
+        </label>
+        <label>Colour <input type="color" name="color" value="#3FB68B"></label>
+        <button class="btn primary">Add Category</button>
+      </form>
+    </div>
+
+    <div class="card-section">
+      <h3>Existing Categories</h3>
+      <table class="setup-table">
+        <thead>
+          <tr>
+            <th style="width: 32px;"></th>
+            <th>Name</th>
+            <th>Type</th>
+            <th class="num-col">Txns</th>
+            <th style="width: 80px;"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c, count in cat_rows %}
+          <tr>
+            <td>
+              <form method="post" action="/categories/{{ c.id }}/edit" id="catform-{{ c.id }}"></form>
+              <input type="color" form="catform-{{ c.id }}" name="color" value="{{ c.color }}" aria-label="Colour">
+            </td>
+            <td><input type="text" form="catform-{{ c.id }}" name="name" value="{{ c.name }}" aria-label="Name"></td>
+            <td>
+              <select form="catform-{{ c.id }}" name="kind" aria-label="Type">
+                <option value="expense" {{ 'selected' if c.kind=='expense' }}>expense</option>
+                <option value="income" {{ 'selected' if c.kind=='income' }}>income</option>
+                <option value="transfer" {{ 'selected' if c.kind=='transfer' }}>transfer</option>
+              </select>
+            </td>
+            <td class="num-col">{{ count }}</td>
+            <td>
+              <div class="setup-actions">
+                <button form="catform-{{ c.id }}" class="btn tiny">Save</button>
+                <form method="post" action="/categories/{{ c.id }}/delete" onsubmit="return confirm('Delete this category? Subcategories and rules pointing to it will be deleted, and transactions uncategorised.')">
+                  <button class="link-del">Delete</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- SUBCATEGORIES -->
+  <section class="card setup-card">
+    <div class="setup-card-head">
+      <h2>Subcategories</h2>
+    </div>
+
+    <div class="card-section">
+      <h3>New Subcategory</h3>
+      <form method="post" action="/subcategories" class="rule-form">
+        <label>Parent Category
+          <select name="category_id" required>
+            {% for c in cats %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}
+          </select>
+        </label>
+        <label>Name <input type="text" name="name" required placeholder="e.g. Supermarket"></label>
+        <button class="btn primary">Add Subcategory</button>
+      </form>
+    </div>
+
+    <div class="card-section">
+      <h3>Existing Subcategories</h3>
+      <table class="setup-table">
+        <thead>
+          <tr>
+            <th>Parent</th>
+            <th>Name</th>
+            <th class="num-col">Txns</th>
+            <th style="width: 80px;"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for sub, count in subcat_rows %}
+          <tr>
+            <td>
+              <form method="post" action="/subcategories/{{ sub.id }}/edit" id="subform-{{ sub.id }}"></form>
+              <select form="subform-{{ sub.id }}" name="category_id" aria-label="Parent Category">
+                {% for c in cats %}<option value="{{ c.id }}" {{ 'selected' if sub.category_id==c.id }}>{{ c.name }}</option>{% endfor %}
+              </select>
+            </td>
+            <td><input type="text" form="subform-{{ sub.id }}" name="name" value="{{ sub.name }}" aria-label="Name"></td>
+            <td class="num-col">{{ count }}</td>
+            <td>
+              <div class="setup-actions">
+                <button form="subform-{{ sub.id }}" class="btn tiny">Save</button>
+                <form method="post" action="/subcategories/{{ sub.id }}/delete" onsubmit="return confirm('Delete this subcategory? Transactions will have subcategory cleared.')">
+                  <button class="link-del">Delete</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" class="empty" style="padding: 20px; text-align: center;">No subcategories yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- CONTRIBUTORS -->
+  <section class="card setup-card">
+    <div class="setup-card-head">
+      <h2>Members</h2>
+    </div>
+
+    <div class="card-section">
+      <h3>New Member</h3>
+      <form method="post" action="/contributors" class="rule-form">
+        <label>Name <input type="text" name="name" required placeholder="e.g. Alice"></label>
+        <label>Email <input type="email" name="email" placeholder="e.g. alice@example.com"></label>
+        <label>Relationship <input type="text" name="relationship" placeholder="e.g. Wife"></label>
+        <button class="btn primary">Add Member</button>
+      </form>
+    </div>
+
+    <div class="card-section">
+      <h3>Existing Members</h3>
+      <table class="setup-table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Email</th>
+            <th>Relationship</th>
+            <th class="num-col">Txns</th>
+            <th style="width: 80px;"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for member, count in contrib_rows %}
+          <tr>
+            <td>
+              <form method="post" action="/contributors/{{ member.id }}/edit" id="contribform-{{ member.id }}"></form>
+              <input type="text" form="contribform-{{ member.id }}" name="name" value="{{ member.name }}" aria-label="Name">
+            </td>
+            <td><input type="text" form="contribform-{{ member.id }}" name="email" value="{{ member.email or '' }}" placeholder="None" aria-label="Email"></td>
+            <td><input type="text" form="contribform-{{ member.id }}" name="relationship" value="{{ member.relationship or '' }}" placeholder="None" aria-label="Relationship"></td>
+            <td class="num-col">{{ count }}</td>
+            <td>
+              <div class="setup-actions">
+                <button form="contribform-{{ member.id }}" class="btn tiny">Save</button>
+                <form method="post" action="/contributors/{{ member.id }}/delete" onsubmit="return confirm('Delete this member? Transactions will remain but have member cleared.')">
+                  <button class="link-del">Delete</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="5" class="empty" style="padding: 20px; text-align: center;">No members yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

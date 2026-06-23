@@ -1,0 +1,358 @@
+{% extends "base.html" %}
+{% block main_class %}flow-main{% endblock %}
+{% block content %}
+<section class="flow-range">
+  <div class="range-fields">
+    <label>From <input type="date" id="start" value="{{ start }}"></label>
+    <label>To <input type="date" id="end" value="{{ end }}"></label>
+    <label>Member
+      <select id="dashboard-contributor" onchange="load()">
+        <option value="">All</option>
+        {% for member in contributors %}
+          <option value="{{ member.id }}">{{ member.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button id="apply-range" class="btn">Update</button>
+    <div class="quick">
+      <button data-days="30" class="chip">30d</button>
+      <button data-days="90" class="chip">90d</button>
+      <button data-days="365" class="chip">1y</button>
+    </div>
+  </div>
+  <div class="stat-strip">
+    <div class="stat"><span class="lbl">Income</span><span class="val in" id="t-income">—</span></div>
+    <div class="stat"><span class="lbl">Spending</span><span class="val out" id="t-expense">—</span></div>
+    <div class="stat"><span class="lbl">Net</span><span class="val" id="t-net">—</span></div>
+    <div class="stat"><span class="lbl">Savings rate</span><span class="val" id="t-rate">—</span></div>
+    <div class="stat"><span class="lbl">Transactions</span><span class="val" id="t-count">—</span></div>
+  </div>
+</section>
+
+<div class="flow-grid">
+  <div class="panel sankey-panel">
+    <div class="panel-head">Money flow</div>
+    <div id="sankey"></div>
+    <p class="empty" id="sankey-empty" hidden>No transactions in this range. Import a CSV to get started.</p>
+  </div>
+
+  <div class="flow-side">
+    <div class="panel">
+      <div class="panel-head">Spending by category</div>
+      <div id="donut" class="mini"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head">Top spending</div>
+      <div id="topbar" class="mini"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head">Monthly income vs spending</div>
+      <div id="trend" class="mini"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-head">Monthly History</div>
+      <div class="table-wrap" style="max-height: 200px; overflow-y: auto; margin-bottom: 0;">
+        <table class="ledger compact" style="width: 100%; font-size: 12px;">
+          <thead>
+            <tr>
+              <th>Month</th>
+              <th class="num">Income</th>
+              <th class="num">Spending</th>
+              <th class="num">Net</th>
+              <th class="num">Savings Rate</th>
+            </tr>
+          </thead>
+          <tbody id="monthly-table-body">
+            <!-- Populated dynamically -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head" style="display: flex; justify-content: space-between; align-items: center;">
+        <span>Budget vs Actual</span>
+        <span id="budget-month-lbl" style="font-size: 11px; color: var(--muted); font-weight: normal;"></span>
+      </div>
+      <div id="budget-vs-actual" class="mini"></div>
+      <p class="empty" id="budget-empty" hidden style="padding: 20px; font-size: 12px; margin-bottom: 0;">No budget planned for this month.</p>
+    </div>
+    <div class="panel">
+      <div class="panel-head" style="display: flex; justify-content: space-between; align-items: center;">
+        <span>Category Trend</span>
+        <select id="trend-category-select" onchange="updateCategoryTrend()" style="padding: 2px 6px; font-size: 11px; height: 22px; border-radius: 4px; background: var(--surface-2);"></select>
+      </div>
+      <div id="category-trend" class="mini"></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const COL = { in:'#3FB68B', out:'#E8765A', gold:'#C9A24B', muted:'#8A909B', grid:'rgba(138,144,155,0.12)', text:'#C7CCD4' };
+const fmt = n => (n<0?'-':'') + '$' + Math.abs(n).toLocaleString('en-AU',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmtK = n => '$' + Math.abs(n).toLocaleString('en-AU',{maximumFractionDigits:0});
+const baseLayout = { paper_bgcolor:'rgba(0,0,0,0)', plot_bgcolor:'rgba(0,0,0,0)',
+  font:{ family:'Inter, sans-serif', size:11, color:COL.text }, margin:{l:8,r:8,t:6,b:6} };
+const cfg = { displayModeBar:false, responsive:true };
+
+function drawSankey(d){
+  const el = document.getElementById('sankey');
+  const empty = document.getElementById('sankey-empty');
+  if(!d.sankey.links.length){ empty.hidden=false; Plotly.purge('sankey'); return; }
+  empty.hidden=true;
+  const h = Math.max(360, el.parentElement.clientHeight - 52);
+  Plotly.react('sankey', [{
+    type:'sankey', orientation:'h',
+    node:{ label:d.sankey.nodes, color:d.sankey.node_color, pad:18, thickness:18, line:{width:0},
+      hovertemplate:'%{label}<br>%{value:$,.2f}<extra></extra>' },
+    link:{ source:d.sankey.links.map(l=>l.source), target:d.sankey.links.map(l=>l.target),
+      value:d.sankey.links.map(l=>l.value), color:'rgba(138,144,155,0.18)',
+      hovertemplate:'%{source.label} → %{target.label}<br>%{value:$,.2f}<extra></extra>' }
+  }], { ...baseLayout, font:{ family:'JetBrains Mono, monospace', size:12, color:COL.text }, height:h }, cfg);
+}
+
+function drawDonut(rows){
+  const el='donut';
+  if(!rows.length){ Plotly.purge(el); return; }
+  Plotly.react(el, [{
+    type:'pie', hole:0.62, sort:true, direction:'clockwise',
+    labels:rows.map(r=>r.name), values:rows.map(r=>r.value),
+    marker:{ colors:rows.map(r=>r.color), line:{color:'#1D2027', width:2} },
+    textinfo:'none', hovertemplate:'%{label}<br>%{value:$,.2f} · %{percent}<extra></extra>'
+  }], { ...baseLayout, height:210, showlegend:true,
+        legend:{ font:{size:10}, orientation:'v', x:1, y:0.5, xanchor:'left' },
+        margin:{l:4,r:4,t:4,b:4} }, cfg);
+}
+
+function drawTopBar(rows){
+  const el='topbar';
+  const top = rows.slice(0,7).reverse();
+  if(!top.length){ Plotly.purge(el); return; }
+  Plotly.react(el, [{
+    type:'bar', orientation:'h',
+    x:top.map(r=>r.value), y:top.map(r=>r.name),
+    marker:{ color:top.map(r=>r.color) },
+    text:top.map(r=>fmtK(r.value)), textposition:'auto', insidetextanchor:'start',
+    textfont:{ size:10, color:'#11140f' },
+    hovertemplate:'%{y}<br>%{x:$,.2f}<extra></extra>'
+  }], { ...baseLayout, height:210,
+        xaxis:{ showgrid:true, gridcolor:COL.grid, zeroline:false, tickprefix:'$' },
+        yaxis:{ automargin:true, tickfont:{size:10} }, margin:{l:4,r:8,t:4,b:18} }, cfg);
+}
+
+function drawTrend(rows){
+  const el='trend';
+  if(!rows.length){ Plotly.purge(el); return; }
+  const x = rows.map(r=>r.ym);
+  Plotly.react(el, [
+    { type:'bar', name:'Income', x, y:rows.map(r=>r.income), marker:{color:COL.in} },
+    { type:'bar', name:'Spending', x, y:rows.map(r=>r.expense), marker:{color:COL.out} },
+    { type:'scatter', mode:'lines+markers', name:'Net', x, y:rows.map(r=>r.net),
+      line:{color:COL.gold, width:2}, marker:{size:5} }
+  ], { ...baseLayout, height:210, barmode:'group',
+       legend:{ orientation:'h', y:1.18, font:{size:10} },
+       xaxis:{ showgrid:false, tickfont:{size:10} },
+       yaxis:{ showgrid:true, gridcolor:COL.grid, zeroline:true, zerolinecolor:COL.grid, tickprefix:'$' },
+       margin:{l:8,r:8,t:22,b:20} }, cfg);
+}
+
+function populateMonthlyTable(rows) {
+  const tbody = document.getElementById('monthly-table-body');
+  tbody.innerHTML = '';
+  const reversed = [...rows].reverse();
+  reversed.forEach(r => {
+    const tr = document.createElement('tr');
+    
+    const tdMonth = document.createElement('td');
+    tdMonth.textContent = r.ym;
+    
+    const tdIncome = document.createElement('td');
+    tdIncome.className = 'num in';
+    tdIncome.textContent = fmt(r.income);
+    
+    const tdExpense = document.createElement('td');
+    tdExpense.className = 'num out';
+    tdExpense.textContent = fmt(r.expense);
+    
+    const tdNet = document.createElement('td');
+    tdNet.className = 'num ' + (r.net >= 0 ? 'in' : 'out');
+    tdNet.textContent = fmt(r.net);
+    
+    const tdRate = document.createElement('td');
+    tdRate.className = 'num';
+    const rateVal = r.income > 0 ? Math.round((r.net / r.income) * 100) : 0;
+    tdRate.textContent = rateVal + '%';
+    
+    tr.appendChild(tdMonth);
+    tr.appendChild(tdIncome);
+    tr.appendChild(tdExpense);
+    tr.appendChild(tdNet);
+    tr.appendChild(tdRate);
+    tbody.appendChild(tr);
+  });
+}
+
+async function loadBudgetVsActual() {
+  const el = 'budget-vs-actual';
+  const empty = document.getElementById('budget-empty');
+  const lbl = document.getElementById('budget-month-lbl');
+  
+  try {
+    const d = await (await fetch('/api/budget_vs_actual')).json();
+    if (!d.plan_id || !d.lines || !d.lines.length) {
+      lbl.textContent = d.month || 'No active plan';
+      empty.hidden = false;
+      Plotly.purge(el);
+      return;
+    }
+    empty.hidden = true;
+    lbl.textContent = d.month;
+    
+    const activeLines = d.lines.filter(l => l.planned > 0 || l.actual > 0);
+    if (!activeLines.length) {
+      empty.hidden = false;
+      Plotly.purge(el);
+      return;
+    }
+    
+    activeLines.sort((a, b) => b.planned - a.planned);
+    
+    const categories = activeLines.map(l => l.name);
+    const planned = activeLines.map(l => l.planned);
+    const actual = activeLines.map(l => l.actual);
+    const colors = activeLines.map(l => l.color || (l.kind === 'income' ? COL.in : COL.out));
+    
+    Plotly.react(el, [
+      {
+        type: 'bar',
+        name: 'Budget',
+        x: planned,
+        y: categories,
+        orientation: 'h',
+        marker: { color: 'rgba(138,144,155,0.35)' },
+        hovertemplate: 'Budgeted: %{x:$,.2f}<extra></extra>'
+      },
+      {
+        type: 'bar',
+        name: 'Actual',
+        x: actual,
+        y: categories,
+        orientation: 'h',
+        marker: { color: colors },
+        hovertemplate: 'Actual: %{x:$,.2f}<extra></extra>'
+      }
+    ], {
+      ...baseLayout,
+      height: Math.max(200, activeLines.length * 28 + 40),
+      barmode: 'group',
+      legend: { orientation: 'h', y: 1.15, font: { size: 10 } },
+      xaxis: { showgrid: true, gridcolor: COL.grid, zeroline: false, tickprefix: '$' },
+      yaxis: { automargin: true, tickfont: { size: 10 } },
+      margin: { l: 4, r: 8, t: 25, b: 18 }
+    }, cfg);
+  } catch (err) {
+    console.error("Failed to load budget vs actual data:", err);
+    lbl.textContent = "Error";
+    empty.hidden = false;
+    Plotly.purge(el);
+  }
+}
+
+let categoryTrendsData = null;
+
+async function loadCategoryTrends() {
+  try {
+    const d = await (await fetch('/api/category_trends')).json();
+    categoryTrendsData = d;
+    
+    const select = document.getElementById('trend-category-select');
+    const prevVal = select.value;
+    select.innerHTML = '';
+    
+    if (d.categories && d.categories.length) {
+      d.categories.forEach(cat => {
+        const opt = document.createElement('option');
+        opt.value = cat.id;
+        opt.textContent = cat.name;
+        select.appendChild(opt);
+      });
+      
+      if (prevVal && d.categories.some(c => c.id == prevVal)) {
+        select.value = prevVal;
+      } else {
+        select.value = d.categories[0].id;
+      }
+      updateCategoryTrend();
+    } else {
+      Plotly.purge('category-trend');
+    }
+  } catch (err) {
+    console.error("Failed to load category trends:", err);
+  }
+}
+
+function updateCategoryTrend() {
+  const el = 'category-trend';
+  if (!categoryTrendsData || !categoryTrendsData.categories || !categoryTrendsData.categories.length) {
+    Plotly.purge(el);
+    return;
+  }
+  
+  const select = document.getElementById('trend-category-select');
+  const catId = select.value;
+  const cat = categoryTrendsData.categories.find(c => c.id == catId);
+  if (!cat) {
+    Plotly.purge(el);
+    return;
+  }
+  
+  Plotly.react(el, [{
+    type: 'scatter',
+    mode: 'lines+markers',
+    name: cat.name,
+    x: categoryTrendsData.months,
+    y: cat.values,
+    line: { color: cat.color || COL.gold, width: 3 },
+    marker: { size: 7, color: cat.color || COL.gold },
+    hovertemplate: '%{x}<br>Amount: %{y:$,.2f}<extra></extra>'
+  }], {
+    ...baseLayout,
+    height: 200,
+    xaxis: { showgrid: false, tickfont: { size: 10 } },
+    yaxis: { showgrid: true, gridcolor: COL.grid, zeroline: true, zerolinecolor: COL.grid, tickprefix: '$' },
+    margin: { l: 8, r: 8, t: 10, b: 20 }
+  }, cfg);
+}
+
+async function load(){
+  const start=document.getElementById('start').value, end=document.getElementById('end').value;
+  const contributor_id = document.getElementById('dashboard-contributor').value;
+  const d = await (await fetch(`/api/dashboard?start=${start}&end=${end}&contributor_id=${contributor_id}`)).json();
+  const s = d.summary;
+  document.getElementById('t-income').textContent = fmt(s.income);
+  document.getElementById('t-expense').textContent = fmt(s.expense);
+  const net=document.getElementById('t-net'); net.textContent=fmt(s.net);
+  net.className='val '+(s.net>=0?'in':'out');
+  document.getElementById('t-rate').textContent = s.savings_rate + '%';
+  document.getElementById('t-count').textContent = s.txn_count;
+  drawSankey(d); 
+  drawDonut(d.expense_by_category); 
+  drawTopBar(d.expense_by_category); 
+  drawTrend(d.monthly);
+  populateMonthlyTable(d.monthly);
+  loadBudgetVsActual();
+  loadCategoryTrends();
+}
+
+document.getElementById('apply-range').onclick=load;
+document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{
+  const end=new Date(), start=new Date(); start.setDate(end.getDate()-(+c.dataset.days));
+  document.getElementById('start').value=start.toISOString().slice(0,10);
+  document.getElementById('end').value=end.toISOString().slice(0,10);
+  load();
+});
+let rt; window.addEventListener('resize',()=>{ clearTimeout(rt); rt=setTimeout(()=>{ load(); },250); });
+load();
+</script>
+{% endblock %}

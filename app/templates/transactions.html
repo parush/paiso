@@ -1,0 +1,139 @@
+{% extends "base.html" %}
+{% block content %}
+
+{# ---------- year-month overview (counts only, no rows loaded) ---------- #}
+<section class="card summary-card">
+  <div class="card-head"><h2>Overview</h2><span class="muted">{{ total }} match current filter</span></div>
+  <div class="heat">
+    <div class="heat-row heat-head">
+      <span class="heat-year"></span>
+      {% for mn in month_names %}<span class="heat-cell head">{{ mn }}</span>{% endfor %}
+      <span class="heat-cell head">Σ</span>
+    </div>
+    {% for y in summary|sort(reverse=True) %}
+    <div class="heat-row">
+      <a class="heat-year {{ 'on' if y==year }}" href="/transactions?year={{ y }}">{{ y }}</a>
+      {% for m in range(1,13) %}
+        {% set n = summary[y].get(m, 0) %}
+        {% if n %}
+          <a class="heat-cell" href="/transactions?year={{ y }}&month={{ m }}"
+             style="background:rgba(201,162,75,{{ 0.12 + (n / summary_max) * 0.78 }})"
+             title="{{ month_names[m-1] }} {{ y }}: {{ n }}">{{ n }}</a>
+        {% else %}
+          <span class="heat-cell empty">·</span>
+        {% endif %}
+      {% endfor %}
+      <span class="heat-cell total">{{ summary[y].values()|sum }}</span>
+    </div>
+    {% else %}
+      <p class="empty">No transactions yet. Use Import CSV (top right).</p>
+    {% endfor %}
+  </div>
+</section>
+
+{# ---------- filters ---------- #}
+<form class="filterbar" method="get" action="/transactions">
+  <div class="fb-row">
+    <label class="fb-field">Year
+      <select name="year" onchange="this.form.submit()">
+        {% for y in years %}<option value="{{ y }}" {{ 'selected' if y==year }}>{{ y }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="fb-field">Category
+      <select name="category_id" {{ 'disabled' if uncategorised }} onchange="this.form.submit()">
+        <option value="">All</option>
+        {% for c in cats %}<option value="{{ c.id }}" {{ 'selected' if category_id==c.id }}>{{ c.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label class="fb-field">Member
+      <select name="contributor_id" onchange="this.form.submit()">
+        <option value="">All</option>
+        <option value="-1" {{ 'selected' if contributor_id==-1 }}>Unassigned</option>
+        {% for member in contributors %}
+          <option value="{{ member.id }}" {{ 'selected' if contributor_id==member.id }}>{{ member.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="fb-check"><input type="checkbox" name="uncategorised" value="true" {{ 'checked' if uncategorised }} onchange="this.form.submit()"> Uncategorised only</label>
+    <input type="search" name="q" value="{{ q }}" placeholder="Search description…" class="fb-search">
+  </div>
+
+  <div class="months">
+    {% for mn in month_names %}
+      {% set m = loop.index %}
+      {% set n = month_counts.get(m, 0) %}
+      <label class="month-btn {{ 'has' if n else 'none' }}">
+        <input type="checkbox" name="month" value="{{ m }}" {{ 'checked' if m in selected_months }}>
+        <span class="mn">{{ mn }}</span>
+        <span class="mc">{{ n if n else '' }}</span>
+      </label>
+    {% endfor %}
+  </div>
+
+  <div class="fb-actions">
+    <button class="btn primary">Apply filters</button>
+    <a class="btn" href="/transactions?year={{ year }}">Reset</a>
+  </div>
+</form>
+
+{# ---------- transactions (one page only) ---------- #}
+<div class="table-wrap">
+<table class="ledger txn-table">
+  <thead>
+    <tr><th>Date</th><th>Description</th><th class="num">Amount</th><th class="num">Balance</th><th>Category / Subcategory</th><th>Member</th><th></th></tr>
+  </thead>
+  <tbody>
+  {% for t in rows %}
+    <tr>
+      <td class="mono">{{ t.date.strftime('%d/%m/%Y') }}</td>
+      <td class="desc">{{ t.description }}</td>
+      <td class="num mono {{ 'in' if t.amount>0 else 'out' }}">{{ '%.2f'|format(t.amount) }}</td>
+      <td class="num mono muted">{{ '%.2f'|format(t.balance) if t.balance is not none else '' }}</td>
+      <td>
+        <form method="post" action="/transactions/{{ t.id }}/category">
+          <input type="hidden" name="next" value="{{ base_qs }}&page={{ page }}">
+          <select name="cat_sub_val" onchange="this.form.submit()" aria-label="Category / Subcategory">
+            <option value="">—</option>
+            {% for c in cats %}
+              <option value="cat:{{ c.id }}" {{ 'selected' if t.category_id==c.id and not t.subcategory_id }}>{{ c.name }}</option>
+              {% for sub in subcats_by_cat.get(c.id, []) %}
+                <option value="sub:{{ sub.id }}" {{ 'selected' if t.subcategory_id==sub.id }}>----> {{ sub.name }}</option>
+              {% endfor %}
+            {% endfor %}
+          </select>
+        </form>
+      </td>
+      <td>
+        <form method="post" action="/transactions/{{ t.id }}/category">
+          <input type="hidden" name="next" value="{{ base_qs }}&page={{ page }}">
+          <select name="contributor_id" onchange="this.form.submit()" aria-label="Member">
+            <option value="">—</option>
+            {% for member in contributors %}
+              <option value="{{ member.id }}" {{ 'selected' if t.contributor_id==member.id }}>{{ member.name }}</option>
+            {% endfor %}
+          </select>
+        </form>
+      </td>
+      <td>
+        <form method="post" action="/transactions/{{ t.id }}/delete" onsubmit="return confirm('Delete this transaction?')">
+          <input type="hidden" name="next" value="{{ base_qs }}&page={{ page }}">
+          <button class="link-del">Delete</button>
+        </form>
+      </td>
+    </tr>
+  {% else %}
+    <tr><td colspan="6" class="empty">No transactions match these filters.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+{# ---------- pagination ---------- #}
+{% if pages > 1 %}
+<nav class="pager">
+  {% if page > 1 %}<a class="btn" href="/transactions?{{ base_qs }}&page={{ page-1 }}">← Prev</a>{% else %}<span class="btn off">← Prev</span>{% endif %}
+  <span class="pager-info">Page {{ page }} of {{ pages }} · {{ total }} transactions</span>
+  {% if page < pages %}<a class="btn" href="/transactions?{{ base_qs }}&page={{ page+1 }}">Next →</a>{% else %}<span class="btn off">Next →</span>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}
